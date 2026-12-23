@@ -37,6 +37,10 @@ const headerStyle = BoxDecoration(
 
 final supabase = Supabase.instance.client;
 
+// Book id of the chat screen that is open right now, so we don't
+// pop up a notification for a chat the user is already reading.
+String? openChatBookId;
+
 String get myId {
   final user = supabase.auth.currentUser;
   if (user == null) {
@@ -1608,11 +1612,100 @@ class _HomePageState extends State<HomePage> {
   String minPrice = '';
   String maxPrice = '';
 
+  // Live notifications: new chat messages for me, unread since the
+  // inbox was last opened.
+  RealtimeChannel? messageChannel;
+  int unread = 0;
+
   @override
   void initState() {
     super.initState();
     load();
     loadRecentlyViewed();
+    listenForMessages();
+  }
+
+  @override
+  void dispose() {
+    final channel = messageChannel;
+    if (channel != null) supabase.removeChannel(channel);
+    super.dispose();
+  }
+
+  // Supabase Realtime: listen for every new row in chat_messages
+  // whose receiver is the logged-in user, while the app is open.
+  void listenForMessages() {
+    final me = myId;
+
+    messageChannel = supabase
+        .channel('new-messages-$me')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'chat_messages',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'receiver_id',
+            value: me,
+          ),
+          callback: (payload) => showNewMessage(payload.newRecord),
+        )
+        .subscribe();
+  }
+
+  Future<void> showNewMessage(Map<String, dynamic> row) async {
+    final senderId = '${row['sender_id'] ?? ''}';
+    final bookId = '${row['book_id'] ?? ''}';
+    final bookTitle = '${row['book_title'] ?? 'a book'}';
+    final body = '${row['body'] ?? ''}';
+
+    // No pop-up for my own messages or for the chat already on screen.
+    if (senderId == myId || bookId == openChatBookId) return;
+
+    if (!mounted) return;
+    setState(() => unread++);
+
+    // Find the sender's name for the pop-up.
+    var senderName = 'a student';
+    try {
+      final profile = await supabase
+          .from('profiles')
+          .select('full_name')
+          .eq('id', senderId)
+          .maybeSingle();
+      final name = '${profile?['full_name'] ?? ''}'.trim();
+      if (name.isNotEmpty) senderName = name;
+    } catch (_) {
+      // Keep the default name if the lookup fails.
+    }
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 5),
+        content: Text(
+          'New message from $senderName about "$bookTitle"\n$body',
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+        ),
+        action: SnackBarAction(
+          label: 'Open',
+          onPressed: () {
+            if (!mounted) return;
+            setState(() => unread = 0);
+            go(
+              context,
+              ChatPage(
+                bookId: bookId,
+                title: bookTitle,
+                otherId: senderId,
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> run(Future<void> Function() action) async {
@@ -2403,8 +2496,17 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.forum),
-            onPressed: () => go(context, const InboxPage()),
+            tooltip: 'Chats',
+            // Badge shows how many new messages arrived live.
+            icon: Badge(
+              isLabelVisible: unread > 0,
+              label: Text('$unread'),
+              child: const Icon(Icons.forum),
+            ),
+            onPressed: () {
+              setState(() => unread = 0);
+              go(context, const InboxPage());
+            },
           ),
           IconButton(
             onPressed: load,
@@ -2833,6 +2935,12 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> {
   final text = TextEditingController();
 
+  @override
+  void initState() {
+    super.initState();
+    openChatBookId = widget.bookId;
+  }
+
   late final stream = supabase
       .from('chat_messages')
       .stream(primaryKey: ['id'])
@@ -2880,6 +2988,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    if (openChatBookId == widget.bookId) openChatBookId = null;
     text.dispose();
     super.dispose();
   }
