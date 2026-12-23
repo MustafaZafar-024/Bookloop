@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -225,22 +226,29 @@ Future<String> getAreaName(double latitude, double longitude) async {
 
 // ---------- Theme ----------
 
-final ValueNotifier<ThemeMode> appThemeMode =
-    ValueNotifier<ThemeMode>(ThemeMode.light);
+// State management with Provider: ThemeProvider holds the light/dark
+// choice for the whole app. Widgets read it with context.watch (rebuild
+// when it changes) or context.read (call a method without rebuilding).
+class ThemeProvider extends ChangeNotifier {
+  ThemeProvider({bool startDark = false})
+      : _mode = startDark ? ThemeMode.dark : ThemeMode.light;
 
-Future<void> toggleAppTheme() async {
-  final nextMode = appThemeMode.value == ThemeMode.light
-      ? ThemeMode.dark
-      : ThemeMode.light;
+  ThemeMode _mode;
 
-  appThemeMode.value = nextMode;
+  ThemeMode get mode => _mode;
 
-  final prefs = await SharedPreferences.getInstance();
+  bool get isDark => _mode == ThemeMode.dark;
 
-  await prefs.setBool(
-    'bookloop_dark_mode',
-    nextMode == ThemeMode.dark,
-  );
+  Future<void> toggle() async {
+    _mode = isDark ? ThemeMode.light : ThemeMode.dark;
+
+    // Tell every listening widget to rebuild with the new theme.
+    notifyListeners();
+
+    // Remember the choice on the phone for the next app start.
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('bookloop_dark_mode', isDark);
+  }
 }
 
 ThemeData appTheme(Brightness brightness) {
@@ -282,13 +290,14 @@ Future<void> main() async {
   );
 
   final prefs = await SharedPreferences.getInstance();
+  final startDark = prefs.getBool('bookloop_dark_mode') == true;
 
-  appThemeMode.value =
-      prefs.getBool('bookloop_dark_mode') == true
-          ? ThemeMode.dark
-          : ThemeMode.light;
-
-  runApp(const BookLoopApp());
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => ThemeProvider(startDark: startDark),
+      child: const BookLoopApp(),
+    ),
+  );
 }
 
 class BookLoopApp extends StatelessWidget {
@@ -296,18 +305,16 @@ class BookLoopApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: appThemeMode,
-      builder: (context, mode, _) {
-        return MaterialApp(
-          debugShowCheckedModeBanner: false,
-          title: 'BookLoop',
-          theme: appTheme(Brightness.light),
-          darkTheme: appTheme(Brightness.dark),
-          themeMode: mode,
-          home: const SplashPage(),
-        );
-      },
+    // watch: MaterialApp rebuilds whenever the theme is toggled.
+    final themeProvider = context.watch<ThemeProvider>();
+
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'BookLoop',
+      theme: appTheme(Brightness.light),
+      darkTheme: appTheme(Brightness.dark),
+      themeMode: themeProvider.mode,
+      home: const SplashPage(),
     );
   }
 }
@@ -1192,9 +1199,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
         actions: [
           IconButton(
             tooltip: 'Change theme',
-            onPressed: toggleAppTheme,
+            // read: call toggle() without rebuilding this widget.
+            onPressed: () => context.read<ThemeProvider>().toggle(),
             icon: Icon(
-              Theme.of(context).brightness == Brightness.dark
+              context.watch<ThemeProvider>().isDark
                   ? Icons.light_mode
                   : Icons.dark_mode,
             ),
@@ -2376,7 +2384,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final dark = context.watch<ThemeProvider>().isDark;
 
     return Scaffold(
       appBar: AppBar(
@@ -2389,7 +2397,7 @@ class _HomePageState extends State<HomePage> {
             tooltip: dark
                 ? 'Switch to light theme'
                 : 'Switch to dark theme',
-            onPressed: toggleAppTheme,
+            onPressed: () => context.read<ThemeProvider>().toggle(),
             icon: Icon(
               dark ? Icons.light_mode : Icons.dark_mode,
             ),

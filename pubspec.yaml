@@ -39,6 +39,7 @@ dependencies:
   image_picker: ^1.2.4
   url_launcher: ^6.3.3
   shared_preferences: ^2.5.6
+  provider: ^6.1.6
   geolocator: ^14.2.0
   geocoding: ^5.1.0
 
