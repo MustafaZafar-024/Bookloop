@@ -351,6 +351,9 @@ class _SplashPageState extends State<SplashPage>
   late final Animation<double> textFade;
   late final Animation<Offset> textSlide;
 
+  // Live line read from the books table while the splash animates.
+  String? statsText;
+
   @override
   void initState() {
     super.initState();
@@ -383,7 +386,37 @@ class _SplashPageState extends State<SplashPage>
     ).animate(textFade);
 
     controller.forward();
+    loadStats();
     openApp();
+  }
+
+  // Reads how many books are for sale right now (CRUD: Read).
+  // The books table only lets signed-in users read it, so this runs
+  // only when a session exists. If the query fails or is slow, the
+  // line is simply left out and the splash keeps its normal timing.
+  Future<void> loadStats() async {
+    if (supabase.auth.currentSession == null) return;
+
+    try {
+      final rows = await supabase
+          .from('books')
+          .select('id')
+          .eq('status', 'available')
+          .timeout(const Duration(seconds: 2));
+
+      final count = rows.length;
+      if (!mounted) return;
+
+      setState(() {
+        statsText = count == 0
+            ? 'Be the first to list a book'
+            : count == 1
+                ? '1 book available on campus'
+                : '$count books available on campus';
+      });
+    } catch (_) {
+      // Offline or blocked: skip the line.
+    }
   }
 
   Future<void> openApp() async {
@@ -463,6 +496,39 @@ class _SplashPageState extends State<SplashPage>
                         style: TextStyle(
                           fontSize: 16,
                           color: Colors.white70,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              AnimatedOpacity(
+                opacity: statsText == null ? 0 : 1,
+                duration: const Duration(milliseconds: 400),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.menu_book,
+                        size: 18,
+                        color: accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        statsText ?? '',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
