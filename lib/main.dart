@@ -305,18 +305,189 @@ class BookLoopApp extends StatelessWidget {
           theme: appTheme(Brightness.light),
           darkTheme: appTheme(Brightness.dark),
           themeMode: mode,
-          home: StreamBuilder<AuthState>(
-            stream: supabase.auth.onAuthStateChange,
-            builder: (context, snapshot) {
-              if (supabase.auth.currentSession == null) {
-                return const LoginPage();
-              }
-
-              return const RoleGate();
-            },
-          ),
+          home: const SplashPage(),
         );
       },
+    );
+  }
+}
+
+// ---------- Auth Gate ----------
+
+// Decides the first real screen: login if nobody is signed in,
+// otherwise the role check (student home or admin dashboard).
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<AuthState>(
+      stream: supabase.auth.onAuthStateChange,
+      builder: (context, snapshot) {
+        if (supabase.auth.currentSession == null) {
+          return const LoginPage();
+        }
+
+        return const RoleGate();
+      },
+    );
+  }
+}
+
+// ---------- Splash Screen ----------
+
+class SplashPage extends StatefulWidget {
+  const SplashPage({super.key});
+
+  @override
+  State<SplashPage> createState() => _SplashPageState();
+}
+
+class _SplashPageState extends State<SplashPage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController controller;
+  late final Animation<double> logoScale;
+  late final Animation<double> logoFade;
+  late final Animation<double> textFade;
+  late final Animation<Offset> textSlide;
+
+  @override
+  void initState() {
+    super.initState();
+
+    controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+
+    // Logo pops in first with a little bounce.
+    logoScale = Tween<double>(begin: 0.4, end: 1).animate(
+      CurvedAnimation(
+        parent: controller,
+        curve: const Interval(0, 0.6, curve: Curves.elasticOut),
+      ),
+    );
+    logoFade = CurvedAnimation(
+      parent: controller,
+      curve: const Interval(0, 0.35, curve: Curves.easeIn),
+    );
+
+    // Then the name and tagline fade and slide up.
+    textFade = CurvedAnimation(
+      parent: controller,
+      curve: const Interval(0.45, 1, curve: Curves.easeOut),
+    );
+    textSlide = Tween<Offset>(
+      begin: const Offset(0, 0.4),
+      end: Offset.zero,
+    ).animate(textFade);
+
+    controller.forward();
+    openApp();
+  }
+
+  Future<void> openApp() async {
+    await Future.delayed(const Duration(milliseconds: 2600));
+    if (!mounted) return;
+
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 500),
+        pageBuilder: (_, _, _) => const AuthGate(),
+        transitionsBuilder: (_, animation, _, child) {
+          return FadeTransition(opacity: animation, child: child);
+        },
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Container(
+        width: double.infinity,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [brand, Color(0xFF7678ED)],
+          ),
+        ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              const Spacer(),
+              FadeTransition(
+                opacity: logoFade,
+                child: ScaleTransition(
+                  scale: logoScale,
+                  child: Container(
+                    padding: const EdgeInsets.all(28),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.auto_stories,
+                      size: 80,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              FadeTransition(
+                opacity: textFade,
+                child: SlideTransition(
+                  position: textSlide,
+                  child: const Column(
+                    children: [
+                      Text(
+                        'BookLoop',
+                        style: TextStyle(
+                          fontSize: 40,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: 1,
+                        ),
+                      ),
+                      SizedBox(height: 6),
+                      Text(
+                        'Buy and sell books on campus',
+                        style: TextStyle(
+                          fontSize: 16,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Spacer(),
+              FadeTransition(
+                opacity: textFade,
+                child: const Padding(
+                  padding: EdgeInsets.only(bottom: 40),
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
